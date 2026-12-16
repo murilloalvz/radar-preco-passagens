@@ -1,4 +1,4 @@
-﻿-- 1. Resumo geral por rota: Piso, Média, Teto e Volatilidade
+﻿-- 1. Resumo geral por rota: Piso, Media, Teto, Volatilidade e Tendencia recente
 SELECT
     r.id AS rota_id,
     r.origem || ' -> ' || r.destino AS rota,
@@ -6,15 +6,20 @@ SELECT
     ROUND(MIN(p.preco), 2) AS preco_minimo,
     ROUND(AVG(p.preco), 2) AS preco_medio,
     ROUND(MAX(p.preco), 2) AS preco_maximo,
-    ROUND(MAX(p.preco) - MIN(p.preco), 2) AS amplitude_reais,
-    ROUND(((MAX(p.preco) - MIN(p.preco)) / MIN(p.preco)) * 100, 1) AS volatilidade_pct
+    ROUND(((MAX(p.preco) - MIN(p.preco)) / MIN(p.preco)) * 100, 1) AS volatilidade_pct,
+    ROUND(AVG(CASE WHEN p.data >= '2026-12-07' THEN p.preco END), 2) AS media_ultimos_7_dias,
+    CASE
+        WHEN AVG(CASE WHEN p.data >= '2026-12-07' THEN p.preco END) <= AVG(p.preco) * 0.95 THEN 'Em queda'
+        WHEN AVG(CASE WHEN p.data >= '2026-12-07' THEN p.preco END) >= AVG(p.preco) * 1.05 THEN 'Em alta'
+        ELSE 'Estável'
+    END AS tendencia
 FROM rotas r
 JOIN voos v ON v.rota_id = r.id
 JOIN precos p ON p.voo_id = v.id
 GROUP BY r.id, r.origem, r.destino
 ORDER BY volatilidade_pct DESC;
 
--- 2. Melhores oportunidades de compra (pelo menos 10% abaixo da media da rota)
+-- 2. Classificacao de preco (Preco Otimo, Justo ou Alto) e melhores oportunidades
 WITH media_rotas AS (
     SELECT
         v.rota_id,
@@ -31,7 +36,12 @@ SELECT
     ROUND(p.preco, 2) AS preco_atual,
     ROUND(m.preco_medio, 2) AS media_rota,
     ROUND(m.preco_medio - p.preco, 2) AS economia_reais,
-    ROUND(((m.preco_medio - p.preco) / m.preco_medio) * 100, 1) AS economia_pct
+    ROUND(((m.preco_medio - p.preco) / m.preco_medio) * 100, 1) AS economia_pct,
+    CASE
+        WHEN p.preco <= m.preco_medio * 0.90 THEN 'Preço Ótimo'
+        WHEN p.preco <= m.preco_medio * 1.05 THEN 'Preço Justo'
+        ELSE 'Preço Alto'
+    END AS classificacao
 FROM precos p
 JOIN voos v ON v.id = p.voo_id
 JOIN rotas r ON r.id = v.rota_id
