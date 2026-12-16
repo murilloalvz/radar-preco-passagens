@@ -1,0 +1,172 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PassHub | Radar de Preços</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f4f6f9; color: #1e293b; padding: 24px; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.5rem; color: #0f172a; }
+    .sub { color: #64748b; font-size: 0.9rem; margin-top: 4px; }
+    select { padding: 10px 14px; font-size: 1rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: #fff; padding: 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .card-label { font-size: 0.8rem; text-transform: uppercase; color: #64748b; font-weight: 600; }
+    .card-val { font-size: 1.6rem; font-weight: 700; margin: 8px 0 4px; color: #0f172a; }
+    .card-foot { font-size: 0.85rem; color: #475569; }
+    .panel { background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 24px; }
+    .panel h2 { margin: 0 0 16px; font-size: 1.1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; color: #475569; font-weight: 600; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; display: inline-block; }
+    .otimo { background: #dcfce7; color: #166534; }
+    .justo { background: #fef9c3; color: #854d0e; }
+    .alto { background: #fee2e2; color: #991b1b; }
+    .queda, .verde { color: #16a34a; }
+    .amarelo { color: #ca8a04; }
+    .alta, .vermelho { color: #dc2626; }
+    .estavel { color: #2563eb; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>PassHub — Radar de Preços</h1>
+        <div class="sub">Escolha uma rota para consultar o histórico e a classificação da tarifa</div>
+      </div>
+      <div>
+        <label for="rotaSelect"><strong>Rota:</strong> </label>
+        <select id="rotaSelect"></select>
+      </div>
+    </header>
+
+    <section class="cards" id="cards"></section>
+
+    <section class="panel">
+      <h2>Histórico de Preços da Rota</h2>
+      <canvas id="graficoPrecos" height="95"></canvas>
+    </section>
+
+    <section class="panel">
+      <h2>Comparativo de Tarifas da Rota</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Companhia</th>
+            <th>Voo</th>
+            <th>Data</th>
+            <th>Preço</th>
+            <th>Diferença vs. Média</th>
+            <th>Classificação</th>
+          </tr>
+        </thead>
+        <tbody id="tabelaOfertas"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    let chartInstance = null;
+    const brl = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+    async function carregarRota(rotaId = 1) {
+      const resp = await fetch(`/api/dados?rota_id=${rotaId}`);
+      const dados = await resp.json();
+
+      const select = document.getElementById("rotaSelect");
+      if (!select.options.length) {
+        dados.rotas.forEach((r) => {
+          const opt = document.createElement("option");
+          opt.value = r.id;
+          opt.textContent = r.nome;
+          select.appendChild(opt);
+        });
+        select.addEventListener("change", (e) => carregarRota(e.target.value));
+      }
+      select.value = dados.resumo.rota_id;
+
+      const r = dados.resumo;
+      const classeVeredito = r.veredito === "Preço Ótimo" ? "verde" : r.veredito === "Preço Justo" ? "amarelo" : "vermelho";
+      const classeTend = r.tendencia === "Em queda" ? "queda" : r.tendencia === "Em alta" ? "alta" : "estavel";
+
+      document.getElementById("cards").innerHTML = `
+        <div class="card">
+          <div class="card-label">Cotação Atual (${r.ultima_data})</div>
+          <div class="card-val ${classeVeredito}">${r.veredito}</div>
+          <div class="card-foot">${brl(r.ultimo_preco)} — ${r.detalhe_veredito}</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Menor Preço Histórico</div>
+          <div class="card-val">${brl(r.preco_minimo)}</div>
+          <div class="card-foot">Teto: ${brl(r.preco_maximo)} (oscilação ${r.volatilidade_pct}%)</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Preço Médio da Rota</div>
+          <div class="card-val">${brl(r.preco_medio)}</div>
+          <div class="card-foot">Preço Ótimo abaixo de ${brl(r.preco_medio * 0.9)}</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Tendência (Últimos 7 dias)</div>
+          <div class="card-val ${classeTend}">${r.tendencia}</div>
+          <div class="card-foot">Média recente: ${brl(r.media_recente)}</div>
+        </div>
+      `;
+
+      const tbody = document.getElementById("tabelaOfertas");
+      tbody.innerHTML = dados.ofertas.map((o) => {
+        const badgeClass = o.classificacao === "Preço Ótimo" ? "otimo" : o.classificacao === "Preço Justo" ? "justo" : "alto";
+        const econ = o.economia_reais >= 0
+          ? `${brl(o.economia_reais)} abaixo (${o.economia_pct}%)`
+          : `${brl(Math.abs(o.economia_reais))} acima`;
+        return `
+          <tr>
+            <td><strong>${o.companhia}</strong></td>
+            <td>${o.numero_voo}</td>
+            <td>${o.data}</td>
+            <td><strong>${brl(o.preco)}</strong></td>
+            <td>${econ}</td>
+            <td><span class="badge ${badgeClass}">${o.classificacao}</span></td>
+          </tr>
+        `;
+      }).join("");
+
+      if (window.Chart) {
+        const ctx = document.getElementById("graficoPrecos").getContext("2d");
+        if (chartInstance) chartInstance.destroy();
+        chartInstance = new Chart(ctx, {
+          type: "line",
+          data: {
+            labels: dados.historico.map((h) => h.data),
+            datasets: [
+              {
+                label: "Menor Preço do Dia (R$)",
+                data: dados.historico.map((h) => h.menor_preco),
+                borderColor: "#16a34a",
+                backgroundColor: "rgba(22, 163, 74, 0.1)",
+                tension: 0.25,
+                fill: true,
+              },
+              {
+                label: "Média do Dia (R$)",
+                data: dados.historico.map((h) => h.preco_medio),
+                borderColor: "#2563eb",
+                borderDash: [5, 5],
+                tension: 0.25,
+              },
+            ],
+          },
+          options: { responsive: true, interaction: { mode: "index", intersect: false } },
+        });
+      }
+    }
+
+    carregarRota(1);
+  </script>
+</body>
+</html>
