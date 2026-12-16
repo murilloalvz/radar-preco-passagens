@@ -1,18 +1,34 @@
-﻿# Radar de Preços de Passagens — PassHub
+﻿# PassHub - Radar de Preços de Passagens
 
-## O que esse projeto faz
-O Radar de Preços de Passagens monitora e analisa o histórico de tarifas aéreas por rota, companhia e voo ao longo do tempo. A partir de uma base histórica armazenada em banco relacional (SQLite), o sistema calcula métricas como menor preço, preço médio, variação e tendência, classificando automaticamente se uma tarifa atual representa um "bom preço" ou está cara em relação ao histórico.
+Sistema feito para consultar o histórico de preços de passagens por rota e ajudar a decidir se a tarifa atual está valendo a pena ou está cara.
 
-## Quem é o usuário
-O usuário principal é o agente de viagens da PassHub, que atende clientes com agilidade (muitas vezes via WhatsApp) e precisa de argumentos objetivos e imediatos para fechar a emissão antes que a tarifa suba. Em vez de olhar apenas uma média genérica, o agente precisa bater o olho e enxergar piso e teto histórico, economia em reais e percentual, volatilidade da rota (para gerar senso de urgência real) e comparação entre emissão em dinheiro ou milhas.
+## Arquivos do projeto
+- `schema.sql`: cria as tabelas `rotas`, `voos` e `precos` no SQLite.
+- `carregar_dados.py`: lê o `precos-ficticios.csv` e joga os dados no banco `radar.db`.
+- `consultas.sql`: consultas SQL com menor preço, média, tendência recente, classificação das tarifas e melhor dia da semana.
+- `app.py`: servidor local em Python puro que lê o `radar.db` e devolve os dados em JSON (`/api/dados`).
+- `index.html`: página web com seletor de rota, cards de resumo, gráfico e tabela de tarifas.
+- `DECISOES.md`: anotações sobre o que priorizei, o que ficou de fora e os ajustes feitos no caminho.
+
+## Como rodar
+1. Crie o banco e carregue os dados:
+   ```bash
+   python carregar_dados.py
+   ```
+2. Inicie o servidor local:
+   ```bash
+   python app.py
+   ```
+3. Abra `http://127.0.0.1:8000` no navegador.
 
 ## Regra de "Bom Preço"
+- **Preço Ótimo:** 10% ou mais abaixo da média histórica da rota (`preco <= media * 0.90`).
+- **Preço Justo:** entre 10% abaixo e 5% acima da média.
+- **Preço Alto:** mais de 5% acima da média.
 
-Para ajudar o agente de viagens a decidir rápido se vale a pena fechar a emissão na hora, defini três faixas comparando o valor da passagem com a média histórica daquela rota:
+Defini 10% abaixo da média como "bom preço" porque os valores variam muito no mesmo trecho. Esse desconto já representa uma economia real sem depender de esperar pelo menor preço absoluto da história, que quase nunca aparece.
 
-- **Preço Ótimo (bom preço):** pelo menos **10% abaixo da média** da rota (`preco <= media * 0.90`).
-- **Preço Justo:** entre **10% abaixo e 5% acima da média**.
-- **Preço Alto:** mais de **5% acima da média**.
+## Ideia criativa implementada
+Além da lista simples de preços, coloquei um gráfico de evolução diária (menor preço vs. média do dia) usando Chart.js, junto com um card de tendência dos últimos 7 dias (`Em queda`, `Estável` ou `Em alta`) e os selos coloridos com as 3 faixas de preço.
 
-**Por que 10% abaixo da média?**
-Tarifas aéreas oscilam bastante no mesmo trecho (nos dados analisados, a variação passa de 75% a 150% entre piso e teto). Uma queda de 10% ou mais já garante uma economia relevante para o cliente sem depender de esperar o menor preço absoluto da história, que é raro e pode fazer o agente perder o timing da venda.
+Isso ajuda quem vai viajar a bater o olho e entender se o preço daquela rota está subindo ou caindo antes de fechar a compra, em vez de olhar só um valor solto sem contexto.
