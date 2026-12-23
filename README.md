@@ -1,45 +1,120 @@
-﻿# PassHub - Radar de Preços de Passagens
+# Radar de Preços de Passagens
 
-Sistema feito para consultar o histórico de tarifas aéreas por rota e mostrar de forma rápida se o preço atual vale a pena ou está caro.
+Ferramenta de análise de preços de passagens em Python e SQL, com interface web simples para classificar se a tarifa atual de uma rota está boa ou cara.
+O histórico de preços fica em um banco SQLite normalizado, e as análises (média, volatilidade, tendência e melhor dia da semana) são feitas em SQL.
 
-## Público-Alvo
-- **Viajantes (usuário final da PassHub):** pessoas que querem comprar passagens para viajar e economizar, mas não têm tempo de ficar monitorando a oscilação de tarifas o dia todo. Precisam bater o olho na tela e saber se o preço de hoje está bom ou caro.
-- **Agentes de viagens e empresas parceiras:** profissionais que atendem clientes no piloto da PassHub e precisam consultar o histórico da rota, a tendência recente e o melhor dia da semana para orientar o momento certo da emissão.
+## Funcionalidades
 
-## Arquivos do Projeto
-- `schema.sql`: cria as tabelas normalizadas `rotas`, `voos` e `precos` no SQLite com chaves estrangeiras e restrições `UNIQUE`.
-- `carregar_dados.py`: script em Python puro que lê o `precos-ficticios.csv` e popula o banco `radar.db`.
-- `consultas.sql`: consultas SQL com menor preço, média, teto, volatilidade, tendência dos últimos 7 dias, classificação de tarifas e melhor dia da semana.
-- `app.py`: servidor local em Python nativo (`http.server` + `sqlite3`) que lê o `radar.db` e entrega os dados em JSON na rota `/api/dados`.
-- `index.html`: tela web em HTML/JS puro com seletor de rota, cards de decisão, gráfico e tabela comparativa.
-- `DECISOES.md`: anotações sobre o que priorizei, o que ficou de fora por falta de tempo e onde discordei do assistente da Clari.
+- Seletor de rota com resumo da tarifa: menor preço, média, teto e volatilidade do trecho
+- Veredito do preço mais recente em três faixas: **Preço Ótimo**, **Preço Justo** e **Preço Alto**
+- Tendência recente da rota (em queda, estável ou em alta)
+- Gráfico de evolução diária: menor preço do dia vs. média da rota no dia
+- Tabela com as ofertas mais baratas da rota e a economia em relação à média
+- Consultas SQL prontas em `consultas.sql`, incluindo melhor dia da semana para comprar por rota
+- API JSON local em `/api/dados?rota_id=<id>`
 
-## Como Rodar
-1. Crie o banco e carregue os dados do CSV:
-   ```bash
-   python carregar_dados.py
-   ```
-2. Suba o servidor local:
-   ```bash
-   python app.py
-   ```
-3. Abra `http://127.0.0.1:8000` no navegador e escolha a rota no menu superior.
+## Stack
 
-## Regra de "Bom Preço"
-- **Preço Ótimo:** 10% ou mais abaixo da média histórica da rota (`preco <= media * 0.90`).
-- **Preço Justo:** entre 10% abaixo e 5% acima da média (`media * 0.90 < preco <= media * 1.05`).
-- **Preço Alto:** mais de 5% acima da média (`preco > media * 1.05`).
+**Python (biblioteca padrão) • SQLite • SQL • HTML • JavaScript • Chart.js**
 
-**Por que 10% abaixo da média:**
-Os preços variam muito no mesmo trecho ao longo dos meses (passando de 75% a 150% de diferença entre o menor e o maior valor na base analisada). Esperar pelo menor preço absoluto da história faz o viajante perder boas janelas de compra; um desconto de 10% ou mais já garante economia real com frequência.
+## Fluxo da aplicação
 
-## Análises Disponíveis no Sistema
-- **Resumo por rota:** mostra o menor preço histórico, a média, o teto e a variação percentual do trecho.
-- **Tendência recente (últimos 7 dias):** compara a média dos últimos 7 dias com a média histórica para indicar se os preços estão `Em queda` (-5% ou mais), `Estável` ou `Em alta` (+5% ou mais).
-- **Melhor dia da semana:** identifica no SQL (`consultas.sql`, usando `strftime('%w', data)`) qual dia da semana costuma ter a menor tarifa média em cada rota.
+```text
+precos-ficticios.csv
+    ↓
+carregar_dados.py (normaliza e popula o SQLite)
+    ↓
+radar.db (rotas → voos → precos)
+    ↓
+app.py (http.server + sqlite3, consultas de agregação)
+    ↓
+/api/dados (JSON) → index.html (cards, gráfico e tabela)
+```
 
-## Ideia Criativa Implementada
-Além da listagem básica de tarifas, coloquei na tela web um **gráfico de evolução diária (menor preço do dia vs. média da rota no dia)** usando `Chart.js`, junto com o card de **tendência dos últimos 7 dias** e os selos coloridos das **3 faixas de preço**.
+## Modelagem e regras
 
-**Como isso ajuda o usuário final da PassHub:**
-Olhar só um preço isolado não diz se a passagem está subindo ou caindo. Com o gráfico histórico e a tendência recente lado a lado, quem vai viajar entende de relance o comportamento daquela rota e decide com segurança se compra na hora (`Preço Ótimo` ou tendência `Em alta`) ou espera alguns dias.
+O banco é normalizado em três tabelas, com chaves estrangeiras e restrições `UNIQUE` para evitar duplicidade na carga:
+
+- `rotas` — origem e destino (`UNIQUE(origem, destino)`)
+- `voos` — companhia e número do voo por rota (`UNIQUE(rota_id, companhia, numero_voo)`)
+- `precos` — uma cotação por voo e data (`UNIQUE(voo_id, data)`)
+
+Principais consultas (detalhes em `consultas.sql`):
+
+1. **Resumo por rota** — piso, média, teto, volatilidade percentual e tendência recente com `MIN`/`AVG`/`MAX` e `CASE`
+2. **Classificação de preço** — CTE com a média de cada rota e comparação de cada cotação contra essa média
+3. **Melhor dia da semana** — agrupamento com `strftime('%w', data)` e média por dia
+4. **Evolução diária** — menor preço e média por dia, base do gráfico
+
+Regra de classificação, sempre em relação à média histórica da rota:
+
+- **Preço Ótimo:** 10% ou mais abaixo da média (`preco <= media * 0.90`)
+- **Preço Justo:** entre 10% abaixo e 5% acima da média (`media * 0.90 < preco <= media * 1.05`)
+- **Preço Alto:** mais de 5% acima da média (`preco > media * 1.05`)
+
+A tendência compara a média recente com a média histórica: queda a partir de 5% abaixo, alta a partir de 5% acima, estável entre os dois.
+
+## Estrutura
+
+```text
+radar-preco-passagens/
+├── DECISOES.md
+├── README.md
+├── app.py
+├── carregar_dados.py
+├── consultas.sql
+├── index.html
+├── precos-ficticios.csv
+├── radar.db
+└── schema.sql
+```
+
+- `schema.sql` — criação das tabelas `rotas`, `voos` e `precos`
+- `carregar_dados.py` — lê o CSV e popula o `radar.db`
+- `consultas.sql` — as quatro análises em SQL
+- `app.py` — servidor local (`http.server` + `sqlite3`) e endpoint `/api/dados`
+- `index.html` — tela web com seletor de rota, cards, gráfico e tabela
+
+## Executando localmente
+
+O projeto usa só a biblioteca padrão do Python, sem dependências externas para instalar.
+
+```bash
+git clone https://github.com/murilloalvz/radar-preco-passagens.git
+cd radar-preco-passagens
+python -m venv venv
+```
+
+Windows (PowerShell):
+
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+
+Linux/macOS:
+
+```bash
+source venv/bin/activate
+```
+
+Crie o banco, carregue os dados e suba o servidor:
+
+```bash
+python carregar_dados.py
+python app.py
+```
+
+Depois abra `http://127.0.0.1:8000` no navegador e escolha a rota no seletor.
+
+## Possíveis evoluções
+
+- Índices nas chaves estrangeiras e na data das cotações
+- Janela de tendência calculada a partir da data mais recente da base, em vez de data fixa na consulta
+- Tratamento de outliers e sazonalidade na média histórica
+- Ingestão assíncrona de novas cotações
+- Testes automatizados da regra de classificação
+
+## Autor
+
+**Murillo Lourenço**
+ADS — FATEC Sorocaba
